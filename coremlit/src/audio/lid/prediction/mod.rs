@@ -11,6 +11,8 @@
 use core::cmp::{Ordering, Reverse};
 use std::collections::BinaryHeap;
 
+use packvec::ThinVec;
+
 use crate::audio::lid::{
   NUM_LANGUAGES,
   error::{Error, InvalidLogProbability, Result},
@@ -79,7 +81,7 @@ pub type WindowLogProbabilities = windit::windowed::Windowed<LogProbabilities>;
 /// [`ScorePooling::Vote`]: crate::audio::lid::ScorePooling::Vote
 #[derive(Debug, Clone, PartialEq)]
 pub struct LogProbabilities {
-  values: Vec<f32>,
+  values: ThinVec<f32>,
 }
 
 impl LogProbabilities {
@@ -88,7 +90,8 @@ impl LogProbabilities {
   /// # Panics
   /// If `values.len() != NUM_LANGUAGES` — an internal invariant (every producer
   /// is post-shape-check), not a caller-reachable path.
-  pub(crate) fn new(values: Vec<f32>) -> Self {
+  pub(crate) fn new(values: impl Into<ThinVec<f32>>) -> Self {
+    let values = values.into();
     assert!(
       values.len() == NUM_LANGUAGES,
       "LogProbabilities requires exactly NUM_LANGUAGES values, got {}",
@@ -149,7 +152,7 @@ impl LogProbabilities {
         return Err(InvalidLogProbability::new(index, value).into());
       }
     }
-    Ok(Self::new(values.to_vec()))
+    Ok(Self::new(ThinVec::from_slice(values)))
   }
 
   /// The per-language natural-log probabilities, indexed by model column

@@ -98,7 +98,8 @@ composes with nothing (a single leaf feature).
 `lid` is likewise a NEW module (`audio::lid`): spoken-language identification
 on CoreML — 16 kHz mono waveform in, ranked languages out over a 107-language
 roster. A Rust log-mel front-end (`rustfft`) feeds one fp16
-mel→log-probabilities graph, so the feature adds `dep:rustfft` plus the
+mel→log-probabilities graph, so the feature adds `dep:rustfft`, `dep:packvec`
+(compact refcounted `ThinVec<f32>` storage for `LogProbabilities`), plus the
 crates.io `windit` engine (geometry only, no `windit/text`). It is a
 **backend-neutral door**: no public name spells the model behind it, and
 today's backend is `aufklarer/SpeechBrain-ECAPA-VoxLingua107-21M-CoreML`
@@ -129,11 +130,12 @@ video face path, as `speaker` is for voices. It carries the ArcFace 5-point
 similarity alignment as an explicit, golden-tested step OUTSIDE the embedder,
 plus a CoreML embedder whose preprocessing — channel order, scale, bias,
 layout — is a per-artifact manifest value rather than a constant at a call
-site. Its **one dependency is `sha2`**, already optional in the workspace and
-already pulled by `granite` and `siglip`, so it adds no crate to the graph:
-`FaceEmbedder::load` hashes the artifact directory it loads, and the digest
-rides on every embedding, so a cosine cannot be returned across two different
-sets of weights that happen to share a schema (issue #138 §3). Everything else
+site. Its dependencies are `sha2` (already optional in the workspace and
+already pulled by `granite` and `siglip`: `FaceEmbedder::load` hashes the
+artifact directory it loads, and the digest rides on every embedding, so a
+cosine cannot be returned across two different sets of weights that happen to
+share a schema, issue #138 §3) and `packvec` (compact refcounted `ThinVec<f32>`
+storage with fallible exact allocation for `FaceEmbedding`). Everything else
 is dependency-free — the alignment is `f64` arithmetic and the embedder builds
 a `MultiArray` the always-compiled runtime core already owns. That `f64` is
 also where the alignment departs from InsightFace, whose
@@ -288,11 +290,11 @@ a dropped flag fails the test instead of leaving a row that lints less:
 | `clap` | CLAP audio+text encoders alone (Rust mel + tokenizers, no ort) |
 | `granite` | granite text embeddings alone (artifact-sidecar tokenizer + committed transformers-fp32 goldens, no ort; `embed_long` rides the crates.io `windit` engine + `windit/text`) |
 | `siglip` | SigLIP 2 image+text embeddings alone (artifact-sidecar tokenizer + committed transformers-fp32 goldens, no ort) |
-| `ced` | CED (tiny/mini/small/base) sound-event tagging alone (Rust mel + `soundevents-dataset` + `windit`, no ort) |
-| `lid` | spoken-language identification alone (Rust mel + committed 107-label roster, no ort) |
+| `ced` | CED (tiny/mini/small/base) sound-event tagging alone (Rust mel + `soundevents-dataset` + `windit` + `packvec`, no ort) |
+| `lid` | spoken-language identification alone (Rust mel + committed 107-label roster + `packvec`, no ort) |
 | `identity` | speaker-identity embedding alone (Rust mel + committed mel goldens cut from the conversion recipe's own oracle, no ort) |
 | `identity,speaker` | named pairing: `Scoring::IdentityCosine` sits behind `speaker` while the door producing its rows sits behind `identity`, and the `const` assert tying their dimensions together compiles only when both are on |
-| `face` | the face alignment + embedder surface alone (its one dep is `sha2`; the caller supplies the artifact path, so this half is hermetic by construction) |
+| `face` | the face alignment + embedder surface alone (`sha2` + `packvec`; the caller supplies the artifact path, so this half is hermetic by construction) |
 | `embeddinggemma2` | EmbeddingGemma 2 alone (read-only table maps, the Gemma BPE tokenizer image and `compile_artifacts`; committed goldens, no ort) |
 | `embeddinggemma2,serde` | named smoke for the kit's own serde code (its option types' documents and `ArtifactLabel`'s string form) |
 | `commercial-face-arcface` | the ONE licence-gated combo: the staged ArcFace artifact's manifest plus its four gate suites, whose hermetic halves (the committed silero refusal, the ONNX-reference loader, the alignment solve over the committed landmarks) run here while the model-gated halves stay `#[ignore]`d for the `arcface` shard |

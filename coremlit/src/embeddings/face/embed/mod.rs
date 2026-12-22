@@ -45,10 +45,11 @@
 //! Not every allocation sized by the artifact, and not every allocation sized
 //! by the manifest — every allocation between [`FaceEmbedder::embed`] and the
 //! embeddings it returns, whatever its size came from. Four reservations cover
-//! it, each `Vec::try_reserve_exact`: the result vector through
-//! `result_buffer`, the two per-prediction tensors through `zeroed_tensor`,
-//! the per-row embedding through `embedding_buffer`, and the de-aliasing
-//! gather `Features::from_provider` may run through `MultiArray::deep_copy`.
+//! it: the result vector through `result_buffer` and the two per-prediction
+//! tensors through `zeroed_tensor` (each `Vec::try_reserve_exact`), the
+//! per-row embedding through `embedding_values`
+//! (`ThinVec::try_from_exact_iter`), and the de-aliasing gather
+//! `Features::from_provider` may run through `MultiArray::deep_copy`.
 //!
 //! There is no list of sites this class excludes, and the absence is the
 //! point. A wrap and an abort are the two ways an accepted model ends the
@@ -111,6 +112,8 @@
 //! not as an arm with a guess in it.
 
 use std::path::Path;
+
+use packvec::ThinVec;
 
 use crate::{
   ComputeUnits, DataType, Model, ModelDescription, MultiArray,
@@ -717,18 +720,13 @@ pub struct FaceEmbedding {
   /// The unit-norm components. Always `space.dim()` of them: the only
   /// constructor fills this from a row the space's own width cut.
   ///
-  /// **A `Vec` rather than the `Box<[f32]>` this was, because there is no
-  /// fallible way to reach the boxed slice.** The width is the manifest's and
-  /// the buffer is reserved with `try_reserve_exact` (see
-  /// [`embedding_buffer`]); `Vec::into_boxed_slice` then documents that it
-  /// "discards excess capacity like `shrink_to_fit`", and `try_reserve_exact`
-  /// documents that the allocator "may give the collection more space than it
-  /// requests" — so the conversion is a REALLOCATION the standard library is
-  /// free to perform, and its failure mode is `handle_alloc_error`, the abort
-  /// this whole path exists to remove. Keeping the `Vec` is what makes the
-  /// fallible reservation the last allocation on the path. Nothing public
-  /// changes: the field is private and every accessor reads it as a slice.
-  values: Vec<f32>,
+  /// Backed by a [`ThinVec`] of `f32`: a single-word, reference-counted immutable
+  /// slice built in one fallible exact allocation via [`embedding_values`]
+  /// (`ThinVec::try_from_exact_iter`), avoiding both the infallible
+  /// reallocation hazard of `Vec::into_boxed_slice` and the 3-word footprint
+  /// and O(n) cloning cost of `Vec<f32>`. Nothing public changes: the field is
+  /// private and every accessor reads it as a slice.
+  values: ThinVec<f32>,
   /// The space of the embedder that produced this vector.
   space: EmbeddingSpace,
 }
@@ -753,12 +751,12 @@ impl FaceEmbedding {
   /// with no site excluded — this one is not on that path at all. It is an
   /// accessor the caller reaches for afterwards, and it duplicates a vector
   /// that already exists, so it asks the allocator for a length it has just
-  /// served; the same is true of this type's derived [`Clone`], which is
-  /// infallible for the same reason and could not be otherwise. It is a `Vec`
-  /// method with no fallible spelling, and giving it one would put a `Result`
-  /// on a copy of memory the caller already owns. [`Self::as_slice`] borrows
-  /// the same components and allocates nothing, for a caller that does not
-  /// need the copy.
+  /// served (whereas this type's derived [`Clone`] bumps the [`ThinVec`]
+  /// reference count in O(1) without allocating). It is a `Vec` method with no
+  /// fallible spelling, and giving it one would put a `Result` on a copy of
+  /// memory the caller already owns. [`Self::as_slice`] borrows the same
+  /// components and allocates nothing, for a caller that does not need the
+  /// copy.
   #[inline]
   pub fn to_vec(&self) -> Vec<f32> {
     self.values.to_vec()
@@ -1435,7 +1433,7 @@ impl TensorElements {
 ///
 /// This covers the two PER-PREDICTION tensors only. The per-ROW buffer
 /// [`normalise_row`] fills has the same provenance and the same failure mode,
-/// and is reserved through [`embedding_buffer`].
+/// and is allocated fallibly through [`embedding_values`].
 fn zeroed_tensor(tensor: PredictionTensor, elements: usize) -> Result<Vec<f32>> {
   let mut data: Vec<f32> = Vec::new();
   data
@@ -1924,7 +1922,7 @@ fn write_row(row: &mut [f32], face: &AlignedFace, preprocessing: Preprocessing) 
 /// [`Error::NonFiniteOutput`] naming the row and the first non-finite
 /// component; [`Error::EmbeddingZero`] naming a row whose (finite) components
 /// are all exactly zero; [`Error::AllocationFailed`] if the row's own buffer —
-/// `dim` `f32`s, the manifest's width, reserved through [`embedding_buffer`]
+/// `dim` `f32`s, the manifest's width, allocated through [`embedding_values`]
 /// — is one the allocator will not serve.
 fn normalise_row(row: &[f32], index: usize, space: EmbeddingSpace) -> Result<FaceEmbedding> {
   if let Some(component) = row.iter().position(|v| !v.is_finite()) {
@@ -1940,14 +1938,9 @@ fn normalise_row(row: &[f32], index: usize, space: EmbeddingSpace) -> Result<Fac
   if norm == 0.0 {
     return Err(Error::EmbeddingZero(BatchRow::new(index)));
   }
-  let mut values = embedding_buffer(row.len())?;
-  // `extend` cannot allocate: `Vec::reserve` is documented to do nothing when
-  // the capacity is already sufficient, and the reservation above secured
-  // exactly `row.len()`.
-  //
   // Divided in `f64` and narrowed once, at the end: scaling in `f32` would put
   // back the overflow this widening exists to remove.
-  values.extend(row.iter().map(|v| (f64::from(*v) / norm) as f32));
+  let values = embedding_values(row.iter().map(|v| (f64::from(*v) / norm) as f32))?;
   Ok(FaceEmbedding {
     values,
     // The one place a space is attached, and it is the space of the embedder
@@ -1957,7 +1950,7 @@ fn normalise_row(row: &[f32], index: usize, space: EmbeddingSpace) -> Result<Fac
   })
 }
 
-/// A buffer for ONE normalised output row, reserved FALLIBLY.
+/// A compact refcounted slice for ONE normalised output row, allocated FALLIBLY.
 ///
 /// The sibling of [`zeroed_tensor`], and the reason that one was not the whole
 /// class. `zeroed_tensor` covers the two PER-PREDICTION buffers;
@@ -1974,16 +1967,18 @@ fn normalise_row(row: &[f32], index: usize, space: EmbeddingSpace) -> Result<Fac
 /// an artifact large enough to matter would abort a caller AFTER the fallibly
 /// reserved flat buffer had succeeded.
 ///
-/// Returns an EMPTY `Vec` with the capacity secured, rather than a filled one:
-/// [`normalise_row`] then `extend`s it, which cannot allocate because
-/// `Vec::reserve` is documented to do nothing when the capacity already
-/// suffices.
-fn embedding_buffer(elements: usize) -> Result<Vec<f32>> {
-  let mut values: Vec<f32> = Vec::new();
-  values.try_reserve_exact(elements).map_err(|_| {
-    Error::AllocationFailed(AllocationFailed::new(PredictionTensor::Output, elements))
-  })?;
-  Ok(values)
+/// Allocates one exact `ThinVec<f32>` block via [`ThinVec::try_from_exact_iter`]
+/// so there is no second allocation or shrink step and layout overflow or OOM
+/// maps cleanly to [`Error::AllocationFailed`].
+fn embedding_values<I>(iter: I) -> Result<ThinVec<f32>>
+where
+  I: IntoIterator<Item = f32>,
+  I::IntoIter: ExactSizeIterator,
+{
+  let iter = iter.into_iter();
+  let elements = iter.len();
+  ThinVec::try_from_exact_iter(iter)
+    .map_err(|_| Error::AllocationFailed(AllocationFailed::new(PredictionTensor::Output, elements)))
 }
 
 /// The vector [`FaceEmbedder::embed`] returns, `faces` long, reserved FALLIBLY.
@@ -1996,9 +1991,9 @@ fn embedding_buffer(elements: usize) -> Result<Vec<f32>> {
 /// memory pressure — at this site rather than at the tensor buffers already
 /// converted, which is the same failure one step earlier. A caller's slice of
 /// N faces is also not a bound on N embeddings: an [`AlignedFace`] is a
-/// pointer and an optional transform, while a [`FaceEmbedding`] is a `Vec` and
-/// a whole [`EmbeddingSpace`], so the result is several times the slice that
-/// sized it before a single `dim`-wide row is allocated on top.
+/// pointer and an optional transform, while a [`FaceEmbedding`] is a
+/// [`ThinVec`] and a whole [`EmbeddingSpace`], so the result is several times
+/// the slice that sized it before a single `dim`-wide row is allocated on top.
 ///
 /// Returns an EMPTY `Vec` with the capacity secured, which is what lets
 /// `FaceEmbedder::predict_chunk` append into it: `Vec::push` allocates only on

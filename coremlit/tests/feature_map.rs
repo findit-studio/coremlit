@@ -211,9 +211,14 @@ fn expected_features() -> Vec<(&'static str, Vec<&'static str>)> {
     ),
     (
       "ced",
-      vec!["dep:rustfft", "dep:soundevents-dataset", "dep:windit"],
+      vec![
+        "dep:packvec",
+        "dep:rustfft",
+        "dep:soundevents-dataset",
+        "dep:windit",
+      ],
     ),
-    ("lid", vec!["dep:rustfft", "dep:windit"]),
+    ("lid", vec!["dep:packvec", "dep:rustfft", "dep:windit"]),
     // No `windit`: this door embeds ONE window and the caller owns any
     // windowing or averaging across several of them, so the shared window
     // engine that `ced`/`lid`/`granite` need has nothing to do here.
@@ -223,12 +228,13 @@ fn expected_features() -> Vec<(&'static str, Vec<&'static str>)> {
       "siglip",
       vec!["dep:tokenizers", "dep:pixon", "dep:sha2", "dep:serde_json"],
     ),
-    // `face`'s only dependency is `sha2`, and it is there for one reason:
-    // `FaceEmbedder::load` hashes the artifact directory it loads, so an
-    // embedding carries the identity of the WEIGHTS that produced it rather
-    // than of a schema two unrelated artifacts could share (issue #138 §3).
-    // The exact dep set is the assertion — a second one reds this row.
-    ("face", vec!["dep:sha2"]),
+    // `face`'s dependencies are `packvec` (`ThinVec<f32>` gives `FaceEmbedding`
+    // single-word refcounted storage with fallible exact allocation) and
+    // `sha2` (`FaceEmbedder::load` hashes the artifact directory it loads, so
+    // an embedding carries the identity of the WEIGHTS that produced it rather
+    // than of a schema two unrelated artifacts could share, issue #138 §3).
+    // The exact dep set is the assertion — any unexpected dep reds this row.
+    ("face", vec!["dep:packvec", "dep:sha2"]),
     // The ONE `commercial-` feature. It adds no dependency at all — the artifact
     // it gates is a manifest of four constants — so the exact set is `["face"]`
     // and nothing else, and a second entry here would mean the gate had started
