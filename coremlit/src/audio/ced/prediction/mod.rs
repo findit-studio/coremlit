@@ -138,8 +138,11 @@ impl Confidences {
   /// # Panics
   /// If `values.len() != NUM_CLASSES` — an internal invariant (every producer
   /// is post-shape-check), not a caller-reachable path.
-  pub(crate) fn new(values: impl Into<ThinVec<f32>>) -> Self {
-    let values = values.into();
+  pub(crate) fn new(values: Vec<f32>) -> Self {
+    Self::from_thin(ThinVec::from(values))
+  }
+
+  fn from_thin(values: ThinVec<f32>) -> Self {
     assert!(
       values.len() == NUM_CLASSES,
       "Confidences requires exactly NUM_CLASSES values, got {}",
@@ -154,7 +157,7 @@ impl Confidences {
   /// # Panics
   /// As [`Self::new`], on a wrong-length slice (internal invariant).
   pub(crate) fn from_logits(logits: &[f32]) -> Self {
-    Self::new(ThinVec::from_exact_iter(
+    Self::from_thin(ThinVec::from_exact_iter(
       logits.iter().copied().map(sigmoid),
     ))
   }
@@ -223,7 +226,7 @@ impl Confidences {
         )));
       }
     }
-    Ok(Self::new(ThinVec::from_slice(values)))
+    Ok(Self::from_thin(ThinVec::from_slice(values)))
   }
 
   /// The per-class confidences, indexed by class index

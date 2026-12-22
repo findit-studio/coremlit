@@ -90,8 +90,11 @@ impl LogProbabilities {
   /// # Panics
   /// If `values.len() != NUM_LANGUAGES` — an internal invariant (every producer
   /// is post-shape-check), not a caller-reachable path.
-  pub(crate) fn new(values: impl Into<ThinVec<f32>>) -> Self {
-    let values = values.into();
+  pub(crate) fn new(values: Vec<f32>) -> Self {
+    Self::from_thin(ThinVec::from(values))
+  }
+
+  fn from_thin(values: ThinVec<f32>) -> Self {
     assert!(
       values.len() == NUM_LANGUAGES,
       "LogProbabilities requires exactly NUM_LANGUAGES values, got {}",
@@ -152,7 +155,7 @@ impl LogProbabilities {
         return Err(InvalidLogProbability::new(index, value).into());
       }
     }
-    Ok(Self::new(ThinVec::from_slice(values)))
+    Ok(Self::from_thin(ThinVec::from_slice(values)))
   }
 
   /// The per-language natural-log probabilities, indexed by model column
