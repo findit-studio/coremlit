@@ -115,9 +115,9 @@ siglip = ["dep:tokenizers", "dep:pixon", "dep:sha2", "dep:serde_json"]
 # this feature as for `siglip`.
 embeddinggemma2 = ["dep:libc", "dep:memmap2", "dep:pixon", "dep:serde", "dep:serde_json", "dep:serde_path_to_error", "dep:sha2", "dep:windit", "windit/text"]
 
-ced = ["dep:rustfft", "dep:soundevents-dataset", "dep:windit"]
+ced = ["dep:packvec", "dep:rustfft", "dep:soundevents-dataset", "dep:windit"]
 
-lid = ["dep:rustfft", "dep:windit"]
+lid = ["dep:packvec", "dep:rustfft", "dep:windit"]
 
 # `audio::identity` — one fixed 6 s window in, one raw 192-d speaker embedding
 # out. Only the mel front end needs a dependency; the windowing and scoring of
@@ -125,12 +125,14 @@ lid = ["dep:rustfft", "dep:windit"]
 identity = ["dep:rustfft"]
 
 # The face-embedding surface (`embeddings::face`): the ArcFace 5-point
-# similarity alignment plus a manifest-driven CoreML embedder. Its ONE
-# dependency is `sha2`, already an optional workspace dep that `granite` and
-# `siglip` pull: `FaceEmbedder::load` hashes the artifact directory it loads so
-# an embedding carries the identity of the weights that produced it, not just
-# their schema (issue #138 §3). The alignment is `f64` arithmetic and the
-# embedder builds a `MultiArray` the always-compiled runtime core already owns.
+# similarity alignment plus a manifest-driven CoreML embedder. Its dependencies
+# are `sha2` (already optional in the workspace for `granite` and `siglip`:
+# `FaceEmbedder::load` hashes the artifact directory it loads so an embedding
+# carries the identity of the weights that produced it, not just their schema,
+# issue #138 §3) and `packvec` (`ThinVec<f32>` gives `FaceEmbedding` a single-
+# word, refcounted, fallibly allocated slice). The alignment is `f64`
+# arithmetic and the embedder builds a `MultiArray` the always-compiled runtime
+# core already owns.
 #
 # PLAIN `face`, and that is deliberate rather than a rename left undone. Two
 # thirds of this feature is encumbered by nothing: the alignment is `f64`
@@ -140,7 +142,7 @@ identity = ["dep:rustfft"]
 # corpus layer) rides `commercial-face-arcface` below, which gates its manifest
 # module and nothing else. Gating this feature instead would make the register
 # say "requires a commercial licence" about code that requires nothing.
-face = ["dep:sha2"]
+face = ["dep:packvec", "dep:sha2"]
 
 # Requires a commercial licence for the ArcFace `w600k_r50` weights and their WebFace600K
 # corpus. InsightFace publishes both for non-commercial research only, and offers no
@@ -225,6 +227,9 @@ serde_path_to_error = { version = "0.1", optional = true }
 
 # --- embeddings::granite runtime tokenizer-identity digest (the `granite` feature) ---
 sha2 = { workspace = true, optional = true }
+
+# --- compact refcounted slice storage (`face`, `ced`, `lid` features) ---
+packvec = { version = "0.1", default-features = false, features = ["std"], optional = true }
 
 # --- embeddings::siglip image resampler (the `siglip` feature) ---
 # LICENSE: pixon is GPL-3.0-or-later today; its owner-gated relicense to

@@ -15,6 +15,8 @@
 use core::cmp::{Ordering, Reverse};
 use std::collections::BinaryHeap;
 
+use packvec::ThinVec;
+
 use crate::audio::ced::{
   NUM_CLASSES,
   error::{ClassCountMismatch, Error, InvalidConfidence, Result},
@@ -127,7 +129,7 @@ impl EventPrediction {
 /// logits before sigmoid) and preserved by Mean/Max aggregation.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Confidences {
-  values: Vec<f32>,
+  values: ThinVec<f32>,
 }
 
 impl Confidences {
@@ -137,6 +139,10 @@ impl Confidences {
   /// If `values.len() != NUM_CLASSES` — an internal invariant (every producer
   /// is post-shape-check), not a caller-reachable path.
   pub(crate) fn new(values: Vec<f32>) -> Self {
+    Self::from_thin(ThinVec::from(values))
+  }
+
+  fn from_thin(values: ThinVec<f32>) -> Self {
     assert!(
       values.len() == NUM_CLASSES,
       "Confidences requires exactly NUM_CLASSES values, got {}",
@@ -151,7 +157,9 @@ impl Confidences {
   /// # Panics
   /// As [`Self::new`], on a wrong-length slice (internal invariant).
   pub(crate) fn from_logits(logits: &[f32]) -> Self {
-    Self::new(logits.iter().copied().map(sigmoid).collect())
+    Self::from_thin(ThinVec::from_exact_iter(
+      logits.iter().copied().map(sigmoid),
+    ))
   }
 
   /// Build a confidence vector by hand, for a consumer's own tests: it is what
@@ -218,7 +226,7 @@ impl Confidences {
         )));
       }
     }
-    Ok(Self::new(values.to_vec()))
+    Ok(Self::from_thin(ThinVec::from_slice(values)))
   }
 
   /// The per-class confidences, indexed by class index

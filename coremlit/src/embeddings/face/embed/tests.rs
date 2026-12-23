@@ -1701,15 +1701,15 @@ fn the_tensor_allocator_refuses_rather_than_aborting() {
 ///
 /// The row is a slice, so an absurd width cannot be driven through
 /// `normalise_row` itself — the slice would have to exist. The helper it
-/// reserves through is driven directly instead, exactly as
+/// allocates through is driven directly instead, exactly as
 /// `the_tensor_allocator_refuses_rather_than_aborting` drives `zeroed_tensor`,
-/// at two lengths on either side of `Vec`'s capacity arithmetic.
+/// at lengths on either side of `ThinVec`'s layout arithmetic.
 #[test]
 fn the_embedding_row_allocator_refuses_rather_than_aborting() {
-  // `usize::MAX` f32s is `usize::MAX * 4` bytes: the length cannot even be
-  // turned into a layout, and `Vec` reports `CapacityOverflow`.
-  let error =
-    embedding_buffer(usize::MAX).expect_err("a width whose byte size leaves `usize` has no row");
+  // `usize::MAX` f32s exceeds `isize::MAX` elements: the length cannot be
+  // turned into a block layout, and `ThinVec` reports `CapacityOverflow`.
+  let error = embedding_values(core::iter::repeat_n(0.0f32, usize::MAX))
+    .expect_err("a width whose byte size leaves `usize` has no row");
   assert!(
     matches!(
       &error,
@@ -1719,11 +1719,25 @@ fn the_embedding_row_allocator_refuses_rather_than_aborting() {
     "{error}"
   );
 
-  // `usize::MAX / 8` f32s is a layout `Vec` will happily describe — under
-  // `isize::MAX` bytes — and that no allocator will satisfy, so this is the
-  // arm that reaches a real `AllocError`.
-  let beyond_memory = usize::MAX / 8;
-  let error = embedding_buffer(beyond_memory)
+  // `usize::MAX / 8` f32s plus the `ThinVec` header crosses `isize::MAX`,
+  // exercising the combined-layout overflow boundary cleanly.
+  let beyond_header_layout = usize::MAX / 8;
+  let error = embedding_values(core::iter::repeat_n(0.0f32, beyond_header_layout))
+    .expect_err("a row whose header+payload exceeds `isize::MAX` is an error, not an abort");
+  assert!(
+    matches!(
+      &error,
+      Error::AllocationFailed(a)
+        if a.tensor() == PredictionTensor::Output && a.elements() == beyond_header_layout
+    ),
+    "{error}"
+  );
+
+  // `usize::MAX / 16` f32s plus the `ThinVec` header fits under `isize::MAX`
+  // bytes so `ThinVec` submits the layout to the global allocator, which
+  // refuses it — the arm that reaches a real `AllocError`.
+  let beyond_memory = usize::MAX / 16;
+  let error = embedding_values(core::iter::repeat_n(0.0f32, beyond_memory))
     .expect_err("a row the allocator refuses is an error, not an abort");
   assert!(
     matches!(
@@ -1738,12 +1752,14 @@ fn the_embedding_row_allocator_refuses_rather_than_aborting() {
     "the refusal must name the width that was asked for, got {error}"
   );
 
-  // A width that CAN be met still normalises to the same vector, so the
-  // fallible reservation did not change what an embedding is.
+  // A width that CAN be met still normalises to the same vector and shares its
+  // backing allocation on `Clone`.
   let embedding = normalise_row(&[3.0, 4.0], 0, space(2)).expect("finite and nonzero");
   assert_eq!(embedding.dim(), 2);
   assert!((embedding.as_slice()[0] - 0.6).abs() < 1e-6);
   assert!((embedding.as_slice()[1] - 0.8).abs() < 1e-6);
+  let cloned = embedding.clone();
+  assert!(ThinVec::ptr_eq(&embedding.values, &cloned.values));
 }
 
 /// **FALSIFIER (red first).** The third of the class, and the site two sweeps
@@ -1752,8 +1768,8 @@ fn the_embedding_row_allocator_refuses_rather_than_aborting() {
 /// were excluded as "caller-sized" — an argument about where the length came
 /// from, made per site, which is exactly how a site survives a sweep. Neither
 /// length is bounded by the caller's slice in any case: an [`AlignedFace`] is a
-/// pointer and an optional transform, a [`FaceEmbedding`] is a `Vec` and a
-/// whole [`EmbeddingSpace`].
+/// pointer and an optional transform, a [`FaceEmbedding`] is a [`ThinVec`] and
+/// a whole [`EmbeddingSpace`].
 ///
 /// `with_capacity` answers a refusal with `handle_alloc_error`, so the door
 /// aborted its caller's process here after every artifact-sized buffer had
@@ -1761,7 +1777,7 @@ fn the_embedding_row_allocator_refuses_rather_than_aborting() {
 /// — `predict_chunk` appends into the one reserved result — so this drives the
 /// single reservation that remains, at two lengths on either side of `Vec`'s
 /// capacity arithmetic, exactly as the two gates above drive `zeroed_tensor`
-/// and `embedding_buffer`.
+/// and `embedding_values`.
 #[test]
 fn the_result_allocator_refuses_rather_than_aborting() {
   // `usize::MAX` embeddings is `usize::MAX * size_of::<FaceEmbedding>()` bytes:
