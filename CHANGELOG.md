@@ -2,6 +2,10 @@
 
 Notable changes to the crates in this workspace. Versions follow SemVer per crate.
 
+## coremlit 0.3.3 — 2026-12-23
+
+- Internal (features `face`, `ced`, `lid`; no API or behaviour change): `FaceEmbedding`, `audio::ced::Confidences`, and `audio::lid::LogProbabilities` now store their `f32` vectors in `packvec::ThinVec<f32>` (a single-word, reference-counted immutable slice; `FaceEmbedding` allocates fallibly in one exact pass via `ThinVec::try_from_exact_iter`) instead of `Vec<f32>` (#195). `packvec` 0.1 joins `coremlit`'s optional dependencies under those three features (`coremlit/FEATURE_MAP.md` and `tests/feature_map.rs` updated). Every public signature, slice view, serde representation, and test law is unchanged.
+
 ## coremlit 0.3.2 — 2026-11-19
 
 - `embeddinggemma2`: `AudioEncoder::artifact_label()`, beside the text embedder's and the vision prepare's. It returns the label `derivation_terms()` spells as its `artifacts=` term. Law: the two agree.
