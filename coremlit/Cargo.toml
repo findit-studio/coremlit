@@ -229,7 +229,7 @@ serde_path_to_error = { version = "0.1", optional = true }
 sha2 = { workspace = true, optional = true }
 
 # --- compact refcounted slice storage (`face`, `ced`, `lid` features) ---
-packvec = { version = "0.1", default-features = false, features = ["std"], optional = true }
+packvec = { version = "0.2", default-features = false, features = ["std"], optional = true }
 
 # --- embeddings::siglip image resampler (the `siglip` feature) ---
 # LICENSE: pixon is GPL-3.0-or-later today; its owner-gated relicense to

@@ -4,7 +4,7 @@
 **On-device multimodal inference for macOS in Rust**: a safe CoreML runtime layer, plus opt-in feature-gated pipelines — speech (a faithful port of [WhisperKit](https://github.com/argmaxinc/WhisperKit), forced alignment, speaker diarization, Silero VAD), AudioSet sound-event tagging, spoken-language identification, and audio/text/image embeddings (CLAP, granite, SigLIP 2, EmbeddingGemma 2) — in one crate.
 
 [<img alt="CI" src="https://img.shields.io/github/actions/workflow/status/findit-studio/coremlit/ci.yml?branch=main&style=for-the-badge&logo=github-actions" height="22">](https://github.com/findit-studio/coremlit/actions/workflows/ci.yml)
-<img alt="MSRV" src="https://img.shields.io/badge/MSRV-1.95-orange?style=for-the-badge&logo=rust" height="22">
+<img alt="MSRV" src="https://img.shields.io/badge/MSRV-1.100-orange?style=for-the-badge&logo=rust" height="22">
 <img alt="license" src="https://img.shields.io/badge/License-MIT%20OR%20Apache--2.0-blue?style=for-the-badge" height="22">
 
 </div>
@@ -226,7 +226,7 @@ See [`coremlit/FEATURE_MAP.md`](coremlit/FEATURE_MAP.md) for the old-crate-featu
 
 ## MSRV & platform
 
-Rust **1.95**, edition 2024. macOS only (Apple Silicon primary; `x86_64-apple-darwin` untested). Not sandboxed-Linux-buildable by design — this is a CoreML binding.
+Rust **1.100**, edition 2024. macOS only (Apple Silicon primary; `x86_64-apple-darwin` untested). Not sandboxed-Linux-buildable by design — this is a CoreML binding.
 
 ## Acknowledgments & licensing
 
