@@ -2,6 +2,10 @@
 
 Notable changes to the crates in this workspace. Versions follow SemVer per crate.
 
+## coremlit 0.4.0 — 2026-12-25
+
+- Breaking (features `embeddinggemma2`, `siglip`): `pixon` 0.8 → 0.9 (`Apache-2.0 OR MIT`, `mediaframe` 0.14, `packvec` 0.2). `embeddings::embeddinggemma2::error::ResizeFailure` (payload of `Error::Resize`) publicly exposes `pixon::sinker::MixedSinkerError` through `ResizeFailure::new` and `ResizeFailure::pixon_error`, so crossing `pixon` 0.8 → 0.9 is a semver-breaking bump; `siglip` also uses `pixon` for its PIL-parity `u8` resize. Relicensed `pixon` 0.9 removes the last GPL dependency from the dependency graph and unifies `mediaframe` (0.14) and `packvec` (0.2) across the workspace (zero `smol-bytes` in `coremlit`'s active dependency graph). Zero Rust source changes (`pixon` 0.9.0 changed zero source lines vs 0.8.0); stale `GPL-3.0-or-later` prerequisite comments in `coremlit/Cargo.toml` and `coremlit/FEATURE_MAP.md` removed.
+
 ## coremlit 0.3.3 — 2026-12-25
 
 - Internal (features `face`, `ced`, `lid`; no API or behaviour change): `FaceEmbedding`, `audio::ced::Confidences`, and `audio::lid::LogProbabilities` now store their `f32` vectors in `packvec::ThinVec<f32>` (a single-word, reference-counted immutable slice; `FaceEmbedding` allocates fallibly in one exact pass via `ThinVec::try_from_exact_iter`) instead of `Vec<f32>` (#195). `packvec` 0.2 joins `coremlit`'s optional dependencies under those three features (`coremlit/FEATURE_MAP.md` and `tests/feature_map.rs` updated), and workspace MSRV moves from Rust `1.95` to `1.100` to match `packvec` 0.2 (`core::alloc::Allocator`) (#197). Every public signature, slice view, serde representation, and test law is unchanged.
