@@ -90,10 +90,6 @@ clap = ["dep:rustfft", "dep:tokenizers", "dep:windit", "dep:serde_json"]
 # itself depends on serde_json, so this pulls nothing new into the graph.
 granite = ["dep:tokenizers", "dep:windit", "windit/text", "dep:sha2", "dep:serde_json"]
 
-# LICENSE PREREQUISITE (owner-gated, NOT resolved by this change): `pixon` is
-# currently licensed GPL-3.0-or-later; the owner will relicense it permissive
-# (MIT OR Apache-2.0) before this branch merges. It is a flagged merge blocker
-# tracked outside this change, not something wired here.
 siglip = ["dep:tokenizers", "dep:pixon", "dep:sha2", "dep:serde_json"]
 
 # EmbeddingGemma 2 (`embeddings::embeddinggemma2`): one 768-d space for text,
@@ -110,9 +106,6 @@ siglip = ["dep:tokenizers", "dep:pixon", "dep:sha2", "dep:serde_json"]
 # `ELOOP`, a chain of links that never ends, when the walk of a model directory
 # refuses a broken link; `dep:serde_path_to_error` names the field of
 # `config.json` at which serde's own parse refuses it.
-# LICENSE PREREQUISITE (owner-gated, as for `siglip`): `pixon` is GPL-3.0-or-later
-# today; its owner-gated relicense to MIT OR Apache-2.0 is a merge blocker for
-# this feature as for `siglip`.
 embeddinggemma2 = ["dep:libc", "dep:memmap2", "dep:pixon", "dep:serde", "dep:serde_json", "dep:serde_path_to_error", "dep:sha2", "dep:windit", "windit/text"]
 
 ced = ["dep:packvec", "dep:rustfft", "dep:soundevents-dataset", "dep:windit"]
@@ -231,11 +224,8 @@ sha2 = { workspace = true, optional = true }
 # --- compact refcounted slice storage (`face`, `ced`, `lid` features) ---
 packvec = { version = "0.2", default-features = false, features = ["std"], optional = true }
 
-# --- embeddings::siglip image resampler (the `siglip` feature) ---
-# LICENSE: pixon is GPL-3.0-or-later today; its owner-gated relicense to
-# MIT OR Apache-2.0 is a merge blocker for this branch (see the `siglip` feature
-# comment above).
-pixon = { version = "0.8", default-features = false, features = ["std", "rgb"], optional = true }
+# --- image resampler (`siglip` and `embeddinggemma2` features) ---
+pixon = { version = "0.9", default-features = false, features = ["std", "rgb"], optional = true }
 
 [dev-dependencies]
 half.workspace = true
