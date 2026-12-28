@@ -23,7 +23,7 @@ manifests and BOTH CI matrices.
 
 | Old crate | Old feature | New flat feature | Notes |
 |---|---|---|---|
-| whisperkit | (crate) | `whisper` | the former unconditional deps (libc, mach2, rand, serde_json, tokenizers, unicode_categories) now ride this feature |
+| whisperkit | (crate) | `whisper` | the former unconditional deps (libc, mach2, rand, serde_json, tokenizers, unicode_categories) plus `packvec` now ride this feature |
 | whisperkit | `nl-recognizer` | `nl-recognizer` | kept; now implies `whisper` |
 | whisperkit | `vadkit` | `whisper` + `vad` | the cross-crate feature becomes a composition |
 | whisperkit / alignkit / speakerkit | `serde` | `serde` | unified cross-cutting |
@@ -279,7 +279,7 @@ a dropped flag fails the test instead of leaving a row that lints less:
 | Combo | Purpose |
 |---|---|
 | (none, `default = []`) | the bare core builds/tests dependency-lean |
-| `whisper` | the STT pipeline alone |
+| `whisper` | the STT pipeline alone (`packvec` for inline text storage) |
 | `align` | forced alignment alone (asry emissions, no ort) |
 | `speaker` | diarization backends + diaric clustering core (no ort) |
 | `speaker,serde` | named smoke for `speaker`'s own serde code (`WindowOptions`' validated `Deserialize`) — see below |

@@ -33,18 +33,22 @@ targets = ["aarch64-apple-darwin"]
 
 [features]
 default = []
-# `windit?/serde` is a WEAK dep-feature: it turns on windit's own serde impls
-# only when windit is already in the graph (via `clap`/`granite`/`ced`/`lid`),
-# never pulling windit in on its own. It is what lets
-# `embeddings::granite::LongTextOptions` derive — it composes windit's
-# `WindowOptions`, so it cannot be serialized without it — and it is the
-# step that module's doc named as the prerequisite.
-serde = ["dep:serde", "windit?/serde"]
+# `windit?/serde` and `packvec?/serde` are WEAK dep-features: each turns on the
+# dep's own serde impls only when that dep is already in the graph (windit via
+# `clap`/`granite`/`ced`/`lid`/`embeddinggemma2`, packvec via
+# `whisper`/`ced`/`lid`/`face`), never pulling the dep in on its own.
+# `windit?/serde` is what lets `embeddings::granite::LongTextOptions` derive —
+# it composes windit's `WindowOptions`, so it cannot be serialized without it —
+# and `packvec?/serde` is what lets `audio::whisper` types backed by
+# `packvec::Utf8Bytes` derive `Serialize`/`Deserialize` when both `whisper` and
+# `serde` are enabled.
+serde = ["dep:serde", "windit?/serde", "packvec?/serde"]
 tracing = ["dep:tracing"]
 
 whisper = [
   "dep:libc",
   "dep:mach2",
+  "dep:packvec",
   "dep:rand",
   "dep:serde_json",
   "dep:tokenizers",
@@ -221,8 +225,8 @@ serde_path_to_error = { version = "0.1", optional = true }
 # --- embeddings::granite runtime tokenizer-identity digest (the `granite` feature) ---
 sha2 = { workspace = true, optional = true }
 
-# --- compact refcounted slice storage (`face`, `ced`, `lid` features) ---
-packvec = { version = "0.2", default-features = false, features = ["std"], optional = true }
+# --- compact inline/refcounted storage (`whisper`, `face`, `ced`, `lid` features) ---
+packvec = { version = "0.2.1", default-features = false, features = ["std"], optional = true }
 
 # --- image resampler (`siglip` and `embeddinggemma2` features) ---
 pixon = { version = "0.9", default-features = false, features = ["std", "rgb"], optional = true }

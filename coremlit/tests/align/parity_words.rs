@@ -811,7 +811,12 @@ fn probe_ort_init(ort_dylib_path: Option<&OsStr>, timeout: Duration) -> Result<(
     // Run ONLY the child init probe — libtest's exact filter, `--ignored` because
     // that test opts out of ordinary runs, and `--nocapture` so a panicking `ort`
     // init writes its message to the stderr this parent captures.
-    .args(["--exact", "--ignored", "--nocapture", "ort_preflight_init_child"])
+    .args([
+      "--exact",
+      "--ignored",
+      "--nocapture",
+      "ort_preflight_init_child",
+    ])
     .env(ORT_PREFLIGHT_CHILD_ENV, "1")
     .stdout(Stdio::null())
     .stderr(Stdio::piped());
