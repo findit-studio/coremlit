@@ -26,6 +26,8 @@
 //! this task's own brief (the "silence" short-circuit does not consult
 //! `avg_logprob`, contrary to the brief's exploration).
 
+use packvec::Utf8Bytes;
+
 use crate::audio::whisper::{
   constants::DEFAULT_LANGUAGE_CODE,
   options::DecodingOptions,
@@ -44,7 +46,7 @@ pub mod writer;
 #[derive(Debug, Clone, PartialEq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct WordTiming {
-  word: String,
+  word: Utf8Bytes,
   tokens: Vec<u32>,
   start: f32,
   end: f32,
@@ -64,7 +66,7 @@ impl WordTiming {
     probability: f32,
   ) -> Self {
     Self {
-      word: word.into(),
+      word: Utf8Bytes::from(word.into()),
       tokens: tokens.into(),
       start,
       end,
@@ -162,7 +164,7 @@ pub struct TranscriptionSegment {
   end: f32,
   /// Decoded text.
   #[cfg_attr(feature = "serde", serde(default))]
-  text: String,
+  text: Utf8Bytes,
   /// Sampled token ids.
   #[cfg_attr(
     feature = "serde",
@@ -228,7 +230,7 @@ impl TranscriptionSegment {
       seek: 0,
       start: 0.0,
       end: 0.0,
-      text: String::new(),
+      text: Utf8Bytes::new(),
       tokens: Vec::new(),
       token_log_probs: Vec::new(),
       temperature: DEFAULT_SEGMENT_TEMPERATURE,
@@ -335,7 +337,7 @@ impl TranscriptionSegment {
   /// Sets [`Self::text`] in place.
   #[inline(always)]
   pub fn set_text(&mut self, text: impl Into<String>) -> &mut Self {
-    self.text = text.into();
+    self.text = Utf8Bytes::from(text.into());
     self
   }
 
@@ -1221,7 +1223,7 @@ impl TranscriptionTimings {
 pub struct TranscriptionResult {
   /// Full transcribed text (all segments concatenated).
   #[cfg_attr(feature = "serde", serde(default))]
-  text: String,
+  text: Utf8Bytes,
   /// Transcribed segments, in order.
   #[cfg_attr(
     feature = "serde",
@@ -1238,9 +1240,9 @@ pub struct TranscriptionResult {
   /// [`Self::language_observations_slice`] carries them (coremlit issue #107).
   #[cfg_attr(
     feature = "serde",
-    serde(default, skip_serializing_if = "String::is_empty")
+    serde(default, skip_serializing_if = "Utf8Bytes::is_empty")
   )]
-  language: String,
+  language: Utf8Bytes,
   /// Every language probe the decode ran AND kept, spanned, in window order —
   /// the EVIDENCE the two folded languages were folded from (coremlit issue
   /// #107).
@@ -1332,9 +1334,9 @@ impl TranscriptionResult {
     timings: TranscriptionTimings,
   ) -> Self {
     Self {
-      text: text.into(),
+      text: Utf8Bytes::from(text.into()),
       segments: segments.into(),
-      language: language.into(),
+      language: Utf8Bytes::from(language.into()),
       // A hand-built result ran no probe, so it witnessed none. The pipeline
       // sets the real list via `with_language_observations`.
       language_observations: Vec::new(),
@@ -1366,7 +1368,7 @@ impl TranscriptionResult {
   /// Sets [`Self::text`] in place.
   #[inline(always)]
   pub fn set_text(&mut self, text: impl Into<String>) -> &mut Self {
-    self.text = text.into();
+    self.text = Utf8Bytes::from(text.into());
     self
   }
 
@@ -1417,7 +1419,7 @@ impl TranscriptionResult {
   /// Sets [`Self::language`] in place.
   #[inline(always)]
   pub fn set_language(&mut self, language: impl Into<String>) -> &mut Self {
-    self.language = language.into();
+    self.language = Utf8Bytes::from(language.into());
     self
   }
 
@@ -1600,9 +1602,9 @@ pub struct DecodingResult {
   /// undetermined (golden empty-means-absent).
   #[cfg_attr(
     feature = "serde",
-    serde(default, skip_serializing_if = "String::is_empty")
+    serde(default, skip_serializing_if = "Utf8Bytes::is_empty")
   )]
-  language: String,
+  language: Utf8Bytes,
   /// Per-language detection probabilities. Empty means language
   /// detection did not run.
   #[cfg_attr(
@@ -1635,7 +1637,7 @@ pub struct DecodingResult {
     feature = "serde",
     serde(default, skip_serializing_if = "Option::is_none")
   )]
-  observed_language: Option<String>,
+  observed_language: Option<Utf8Bytes>,
   /// Sampled token ids for this window.
   #[cfg_attr(
     feature = "serde",
@@ -1651,7 +1653,7 @@ pub struct DecodingResult {
   token_log_probs: Vec<(u32, f32)>,
   /// Decoded text for this window.
   #[cfg_attr(feature = "serde", serde(default))]
-  text: String,
+  text: Utf8Bytes,
   /// Average sampled-token log probability.
   #[cfg_attr(feature = "serde", serde(default))]
   avg_logprob: f32,
@@ -1694,12 +1696,12 @@ impl DecodingResult {
   /// `Models.swift:397-410`).
   pub const fn new() -> Self {
     Self {
-      language: String::new(),
+      language: Utf8Bytes::new(),
       language_probs: Vec::new(),
       observed_language: None,
       tokens: Vec::new(),
       token_log_probs: Vec::new(),
-      text: String::new(),
+      text: Utf8Bytes::new(),
       avg_logprob: 0.0,
       no_speech_prob: 0.0,
       temperature: 0.0,
@@ -1726,7 +1728,7 @@ impl DecodingResult {
   /// Sets [`Self::language`] in place.
   #[inline(always)]
   pub fn set_language(&mut self, language: impl Into<String>) -> &mut Self {
-    self.language = language.into();
+    self.language = Utf8Bytes::from(language.into());
     self
   }
 
@@ -1773,7 +1775,7 @@ impl DecodingResult {
   /// the predicted language code, or `None` when nothing was predicted.
   #[inline(always)]
   pub fn update_observed_language(&mut self, observed_language: Option<String>) -> &mut Self {
-    self.observed_language = observed_language;
+    self.observed_language = observed_language.map(Utf8Bytes::from);
     self
   }
 
@@ -1834,7 +1836,7 @@ impl DecodingResult {
   /// Sets [`Self::text`] in place.
   #[inline(always)]
   pub fn set_text(&mut self, text: impl Into<String>) -> &mut Self {
-    self.text = text.into();
+    self.text = Utf8Bytes::from(text.into());
     self
   }
 
@@ -1979,7 +1981,7 @@ pub struct TranscriptionProgress {
   timings: TranscriptionTimings,
   /// Decoded text so far.
   #[cfg_attr(feature = "serde", serde(default))]
-  text: String,
+  text: Utf8Bytes,
   /// Sampled token ids so far (prompt included).
   #[cfg_attr(
     feature = "serde",
@@ -2021,7 +2023,7 @@ impl TranscriptionProgress {
   ) -> Self {
     Self {
       timings,
-      text: text.into(),
+      text: Utf8Bytes::from(text.into()),
       tokens: tokens.into(),
       temperature: None,
       avg_logprob: None,
@@ -2066,7 +2068,7 @@ impl TranscriptionProgress {
   /// Sets [`Self::text`] in place.
   #[inline(always)]
   pub fn set_text(&mut self, text: impl Into<String>) -> &mut Self {
-    self.text = text.into();
+    self.text = Utf8Bytes::from(text.into());
     self
   }
 
@@ -2762,10 +2764,10 @@ fn merge_results(results: &[TranscriptionResult], skip_empty_texts: bool) -> Tra
     }
   }
 
-  let language = results.first().map_or_else(
-    || DEFAULT_LANGUAGE_CODE.to_string(),
-    |first| first.language().to_string(),
-  );
+  let language = match results.first() {
+    Some(first) => first.language.clone(),
+    None => Utf8Bytes::from_static(DEFAULT_LANGUAGE_CODE),
+  };
 
   // Every child's kept probes, concatenated in result order (coremlit issue
   // #107). The merged DISPLAY language above stays the first child's, unchanged
@@ -2944,9 +2946,11 @@ fn merge_results(results: &[TranscriptionResult], skip_empty_texts: bool) -> Tra
   }
   let task_facts = task_facts.into_facts();
 
-  TranscriptionResult::new(text, segments, language, timings)
+  let mut merged = TranscriptionResult::new(text, segments, "", timings)
     .with_language_observations(language_observations)
-    .with_task_facts(task_facts)
+    .with_task_facts(task_facts);
+  merged.language = language;
+  merged
 }
 
 // ---------------------------------------------------------------------

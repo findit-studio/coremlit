@@ -36,6 +36,8 @@
 
 use std::sync::Mutex;
 
+use packvec::Utf8Bytes;
+
 use crate::audio::whisper::{
   audio::{is_voice_detected, relative_energy, signal_energy},
   backend::InferenceBackend,
@@ -84,7 +86,7 @@ pub struct StreamState {
   last_buffer_size: usize,
   last_confirmed_segment_end_seconds: f32,
   buffer_energy: Vec<f32>,
-  current_text: String,
+  current_text: Utf8Bytes,
   confirmed_segments: Vec<TranscriptionSegment>,
   unconfirmed_segments: Vec<TranscriptionSegment>,
   unconfirmed_text: Vec<String>,
@@ -106,7 +108,7 @@ impl StreamState {
       last_buffer_size: 0,
       last_confirmed_segment_end_seconds: 0.0,
       buffer_energy: Vec::new(),
-      current_text: String::new(),
+      current_text: Utf8Bytes::new(),
       confirmed_segments: Vec::new(),
       unconfirmed_segments: Vec::new(),
       unconfirmed_text: Vec::new(),
@@ -184,7 +186,7 @@ impl StreamState {
   /// doc.
   #[inline(always)]
   pub(crate) fn set_current_text(&mut self, current_text: impl Into<String>) -> &mut Self {
-    self.current_text = current_text.into();
+    self.current_text = Utf8Bytes::from(current_text.into());
     self
   }
 

@@ -2134,3 +2134,156 @@ fn segment_non_finite_temperature_is_rejected_by_serde() {
     finite
   );
 }
+
+#[test]
+fn utf8_bytes_fields_preserve_const_defaults_and_inline_or_heap_text() {
+  let default_segment = const { TranscriptionSegment::new() };
+  assert!(default_segment.text().is_empty());
+  let default_decoding = const { DecodingResult::new() };
+  assert!(default_decoding.language().is_empty());
+  assert!(default_decoding.text().is_empty());
+
+  let long_ascii = "a".repeat(64);
+  let long_utf8 = "中文".repeat(32);
+
+  for sample in ["", "en", "hello", long_ascii.as_str(), long_utf8.as_str()] {
+    let word = WordTiming::new(sample, vec![1u32, 2], 0.25, 0.75, 0.9);
+    assert_eq!(word.word(), sample);
+    assert_eq!(word.clone(), word);
+
+    let segment = TranscriptionSegment::new()
+      .with_text(sample)
+      .with_words(vec![word]);
+    assert_eq!(segment.text(), sample);
+    assert_eq!(segment.clone(), segment);
+
+    let result = TranscriptionResult::new(
+      sample,
+      vec![segment],
+      if sample.is_empty() { "" } else { "es" },
+      TranscriptionTimings::new(),
+    );
+    assert_eq!(result.text(), sample);
+    assert_eq!(result.clone(), result);
+
+    let decoding = DecodingResult::new()
+      .with_language("es")
+      .maybe_observed_language(Some(sample.to_string()))
+      .with_text(sample);
+    assert_eq!(decoding.language(), "es");
+    assert_eq!(decoding.observed_language(), Some(sample));
+    assert_eq!(decoding.text(), sample);
+    assert_eq!(decoding.clone(), decoding);
+
+    let progress = TranscriptionProgress::new(TranscriptionTimings::new(), sample, vec![50364u32]);
+    assert_eq!(progress.text(), sample);
+    assert_eq!(progress.clone(), progress);
+  }
+}
+
+#[cfg(feature = "serde")]
+#[test]
+fn utf8_bytes_fields_match_string_wire_format_in_json_and_postcard() {
+  let long_text = "a".repeat(64);
+
+  // Bare `Utf8Bytes` matches `String` byte-for-byte in postcard across empty,
+  // inline, and shared-heap lengths.
+  for sample in ["", "en", "hello", long_text.as_str()] {
+    let utf8 = Utf8Bytes::copy_from_str(sample);
+    let expected = postcard::to_allocvec(sample).unwrap();
+    assert_eq!(postcard::to_allocvec(&utf8).unwrap(), expected);
+    assert_eq!(postcard::from_bytes::<Utf8Bytes>(&expected).unwrap(), utf8);
+  }
+
+  // `WordTiming` has no `skip_serializing_if` fields, so it round-trips in
+  // both JSON and postcard and matches a `String`-backed twin byte-for-byte.
+  #[derive(serde::Serialize)]
+  struct WordTimingStringWire {
+    word: String,
+    tokens: Vec<u32>,
+    start: f32,
+    end: f32,
+    probability: f32,
+  }
+  for sample in ["", "hi", long_text.as_str()] {
+    let word = WordTiming::new(sample, vec![1u32, 2], 0.25, 0.75, 0.9);
+    let twin = WordTimingStringWire {
+      word: sample.to_string(),
+      tokens: vec![1u32, 2],
+      start: 0.25,
+      end: 0.75,
+      probability: 0.9,
+    };
+    let json = serde_json::to_string(&word).unwrap();
+    assert_eq!(json, serde_json::to_string(&twin).unwrap());
+    assert_eq!(serde_json::from_str::<WordTiming>(&json).unwrap(), word);
+
+    let wire = postcard::to_allocvec(&word).unwrap();
+    assert_eq!(wire, postcard::to_allocvec(&twin).unwrap());
+    assert_eq!(postcard::from_bytes::<WordTiming>(&wire).unwrap(), word);
+  }
+
+  // JSON round-trips with long (heap-backed) strings and `skip_serializing_if`
+  // on empty `language`.
+  let segment = TranscriptionSegment::new()
+    .with_id(1)
+    .with_text(long_text.as_str())
+    .with_words(vec![WordTiming::new(
+      long_text.as_str(),
+      vec![1u32],
+      0.0,
+      1.0,
+      0.9,
+    )]);
+  let segment_json = serde_json::to_string(&segment).unwrap();
+  assert_eq!(
+    serde_json::from_str::<TranscriptionSegment>(&segment_json).unwrap(),
+    segment
+  );
+
+  let result = TranscriptionResult::new(
+    long_text.as_str(),
+    vec![segment],
+    "en",
+    TranscriptionTimings::new(),
+  );
+  let result_json = serde_json::to_string(&result).unwrap();
+  assert_eq!(
+    serde_json::from_str::<TranscriptionResult>(&result_json).unwrap(),
+    result
+  );
+
+  let empty_lang = TranscriptionResult::new("hi", Vec::new(), "", TranscriptionTimings::new());
+  let empty_lang_value: serde_json::Value = serde_json::to_value(&empty_lang).unwrap();
+  assert!(
+    !empty_lang_value
+      .as_object()
+      .unwrap()
+      .contains_key("language")
+  );
+  assert_eq!(
+    serde_json::from_value::<TranscriptionResult>(empty_lang_value).unwrap(),
+    empty_lang
+  );
+
+  let decoding = DecodingResult::new()
+    .with_language("es")
+    .maybe_observed_language(Some("es".to_string()))
+    .with_text(long_text.as_str());
+  let decoding_json = serde_json::to_string(&decoding).unwrap();
+  assert_eq!(
+    serde_json::from_str::<DecodingResult>(&decoding_json).unwrap(),
+    decoding
+  );
+
+  let progress = TranscriptionProgress::new(
+    TranscriptionTimings::new(),
+    long_text.as_str(),
+    vec![50364u32],
+  );
+  let progress_json = serde_json::to_string(&progress).unwrap();
+  assert_eq!(
+    serde_json::from_str::<TranscriptionProgress>(&progress_json).unwrap(),
+    progress
+  );
+}
