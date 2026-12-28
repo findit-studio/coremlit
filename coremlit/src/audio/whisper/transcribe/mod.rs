@@ -2343,7 +2343,7 @@ where
   /// [`ChunkingStrategy::Vad`](crate::audio::whisper::options::ChunkingStrategy::Vad)
   /// **and** `audio.len()` exceeds the backend's
   /// [`ModelDims::window_samples`](crate::audio::whisper::backend::ModelDims::window_samples)
-  /// (:876-878): [`Self::vad_detector`] + [`chunker::VadChunker::chunk_all`]
+  /// (:876-878): [`Self::vad_detector`] + [`chunker::VadChunker::chunk_ranges`]
   /// split `audio` along silence boundaries (:880-886 — Swift's injectable
   /// `voiceActivityDetector ?? EnergyVAD()` field, :880, is
   /// [`Self::vad_detector`]'s own counterpart: it defaults to
@@ -2366,7 +2366,7 @@ where
   /// separator to the joined text while still contributing its timings to
   /// the merged sums (see that function's doc).
   /// Zero chunks (every clip shorter than the chunker's window padding —
-  /// [`chunker::VadChunker::chunk_all`]'s own documented outcome), or
+  /// [`chunker::VadChunker::chunk_ranges`]'s own documented outcome), or
   /// every chunk erroring, therefore yields an `Ok` result with empty
   /// text/segments, exactly as Swift's own pipeline returns an empty
   /// (never-error) result array on the same inputs.
@@ -2416,7 +2416,7 @@ where
       // a failure this one is about to observe (see
       // `VoiceActivityDetector::detection_generation`).
       let detection_generation = self.vad_detector.detection_generation();
-      let chunks = vad_chunker.chunk_all(
+      let chunk_ranges = vad_chunker.chunk_ranges(
         self.vad_detector.as_ref(),
         audio,
         window_samples,
@@ -2464,7 +2464,7 @@ where
       // `Some(false)`; a chunk that draws flips it to `Some(true)`, recovered into
       // the merged record below even when that chunk errored and was dropped.
       let facts_sink = Mutex::new(TaskFacts::observed_clean());
-      let mut chunk_results = Vec::with_capacity(chunks.len());
+      let mut chunk_results = Vec::with_capacity(chunk_ranges.len());
       // The worker schedule is folded over EVERY chunk through the fixed merge law
       // (round 10, F2), seeded known-empty (`Some([])`): a surviving chunk
       // contributes its known coordinate `[chunk_index]`, and a chunk that errored
@@ -2482,13 +2482,13 @@ where
       // becomes honestly unknown once it happens — the decoded-span analogue of the
       // schedule's absorbing-`None` fold (codex round 11, M2).
       let mut any_chunk_dropped = false;
-      for (chunk_index, chunk) in chunks.iter().enumerate() {
+      for (chunk_index, &(start, end)) in chunk_ranges.iter().enumerate() {
         let outcome = TranscribeTask::new(&self.backend, &self.tokenizer)
           .with_window_id_offset(chunk_index)
           .with_facts_sink(&facts_sink)
-          .run(chunk.samples_slice(), &chunk_options);
+          .run(&audio[start..end], &chunk_options);
         let coordinate = if let Ok(mut result) = outcome {
-          chunker::apply_result_seek_offset(&mut result, chunk.seek_offset());
+          chunker::apply_result_seek_offset(&mut result, start);
           chunk_results.push(result);
           TaskFacts::unknown().with_worker(chunk_index)
         } else {
@@ -2514,7 +2514,7 @@ where
       }
       // `_with_options`, not the plain merge: the blank-audio drop can
       // empty a whole chunk (a wholly-silent one decodes to nothing but
-      // `[BLANK_AUDIO]`, which the filter then removes), and `chunk_all` is
+      // `[BLANK_AUDIO]`, which the filter then removes), and `chunk_ranges` is
       // a CONTIGUOUS chunker — `start = end` marches across the clip and
       // nothing is ever skipped — so a long enough silence really does
       // become a chunk of its own. Swift's join would land it in the

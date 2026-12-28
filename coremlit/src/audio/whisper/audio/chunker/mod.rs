@@ -227,28 +227,31 @@ impl VadChunker {
     self
   }
 
-  /// Splits `samples` into chunks of at most `max_len`, breaking at
-  /// silence midpoints within the given seek clips.
+  /// Splits `samples` into `(start, end)` sample ranges of at most `max_len`,
+  /// breaking at silence midpoints within the given seek clips, without
+  /// copying any audio samples.
   ///
-  /// Ports `VADAudioChunker.chunkAll` (`AudioChunker.swift:66-108`): input
-  /// no longer than `max_len` returns whole as one chunk regardless of
-  /// clips; otherwise each clip is walked window by window, and a clip
-  /// shorter than the window padding yields nothing (Swift's signed
+  /// Computes the exact same boundaries as [`Self::chunk_all`], with every
+  /// returned `(start, end)` clamped to `samples.len()` so
+  /// `&samples[start..end]` is always in bounds. Input no longer than
+  /// `max_len` returns `vec![(0, samples.len())]` regardless of clips;
+  /// otherwise each clip is walked window by window, and a clip shorter than
+  /// the window padding yields nothing (Swift's signed
   /// `startIndex < seekClipEnd - windowPadding` loop guard).
-  pub fn chunk_all<V>(
+  pub fn chunk_ranges<V>(
     &self,
     vad: &V,
     samples: &[f32],
     max_len: usize,
     clip_ranges: &[(usize, usize)],
-  ) -> Vec<AudioChunk>
+  ) -> Vec<(usize, usize)>
   where
     V: VoiceActivityDetector + ?Sized,
   {
     if samples.len() <= max_len {
-      return vec![AudioChunk::new(0, samples)];
+      return vec![(0, samples.len())];
     }
-    let mut chunks = Vec::new();
+    let mut ranges = Vec::new();
     for &(clip_start, clip_end) in clip_ranges {
       let mut start = clip_start;
       // Swift compares signed values; usize subtraction would underflow
@@ -269,14 +272,40 @@ impl VadChunker {
         if end <= start {
           break;
         }
-        chunks.push(AudioChunk::new(
-          start,
-          &samples[start..end.min(samples.len())],
-        ));
+        ranges.push((start, end.min(samples.len())));
         start = end;
       }
     }
-    chunks
+    ranges
+  }
+
+  /// Splits `samples` into chunks of at most `max_len`, breaking at
+  /// silence midpoints within the given seek clips.
+  ///
+  /// Ports `VADAudioChunker.chunkAll` (`AudioChunker.swift:66-108`): input
+  /// no longer than `max_len` returns whole as one chunk regardless of
+  /// clips; otherwise each clip is walked window by window, and a clip
+  /// shorter than the window padding yields nothing (Swift's signed
+  /// `startIndex < seekClipEnd - windowPadding` loop guard).
+  ///
+  /// Allocates an owned [`AudioChunk`] per range; callers that already hold
+  /// `samples` can call [`Self::chunk_ranges`] to borrow `&samples[start..end]`
+  /// directly without copying.
+  pub fn chunk_all<V>(
+    &self,
+    vad: &V,
+    samples: &[f32],
+    max_len: usize,
+    clip_ranges: &[(usize, usize)],
+  ) -> Vec<AudioChunk>
+  where
+    V: VoiceActivityDetector + ?Sized,
+  {
+    self
+      .chunk_ranges(vad, samples, max_len, clip_ranges)
+      .into_iter()
+      .map(|(start, end)| AudioChunk::new(start, &samples[start..end]))
+      .collect()
   }
 
   /// Ports `splitOnMiddleOfLongestSilence` (`AudioChunker.swift:54-65`):

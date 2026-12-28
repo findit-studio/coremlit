@@ -248,3 +248,120 @@ fn apply_seek_offsets_leaves_a_zero_length_segment_zero_length() {
     "no extent going in, no spurious extent coming out"
   );
 }
+
+fn assert_chunk_ranges_match_chunk_all(
+  chunker: VadChunker,
+  vad: &EnergyVad,
+  samples: &[f32],
+  max_len: usize,
+  clip_ranges: &[(usize, usize)],
+) -> Vec<(usize, usize)> {
+  let ranges = chunker.chunk_ranges(vad, samples, max_len, clip_ranges);
+  let chunks = chunker.chunk_all(vad, samples, max_len, clip_ranges);
+  assert_eq!(ranges.len(), chunks.len());
+  for (&(start, end), chunk) in ranges.iter().zip(&chunks) {
+    assert!(
+      start <= end && end <= samples.len(),
+      "range ({start}, {end}) out of bounds for len {}",
+      samples.len()
+    );
+    assert_eq!(start, chunk.seek_offset());
+    assert_eq!(end - start, chunk.samples_slice().len());
+    assert_eq!(&samples[start..end], chunk.samples_slice());
+  }
+  ranges
+}
+
+#[test]
+fn chunk_ranges_matches_chunk_all_on_short_and_empty_inputs() {
+  let vad = EnergyVad::new();
+  let chunker = VadChunker::new();
+
+  let empty_ranges = assert_chunk_ranges_match_chunk_all(chunker, &vad, &[], WINDOW_SAMPLES, &[]);
+  assert_eq!(empty_ranges, vec![(0, 0)]);
+
+  let short = vec![0.1f32; 100_000];
+  let short_ranges =
+    assert_chunk_ranges_match_chunk_all(chunker, &vad, &short, WINDOW_SAMPLES, &[(0, short.len())]);
+  assert_eq!(short_ranges, vec![(0, 100_000)]);
+}
+
+#[test]
+fn chunk_ranges_matches_chunk_all_on_multi_chunk_inputs() {
+  let vad = EnergyVad::new();
+  let chunker = VadChunker::new();
+
+  let mut samples = vec![0.5f32; 20 * 16_000];
+  samples.extend(vec![0.0f32; 5 * 16_000]);
+  samples.extend(vec![0.5f32; 10 * 16_000]);
+  let ranges = assert_chunk_ranges_match_chunk_all(
+    chunker,
+    &vad,
+    &samples,
+    WINDOW_SAMPLES,
+    &[(0, samples.len())],
+  );
+  assert_eq!(ranges.len(), 2);
+  assert_eq!(ranges[0].0, 0);
+  assert_eq!(ranges[0].1, ranges[1].0);
+  assert_eq!(ranges[1].1, samples.len());
+
+  let mut trailing_silence = vec![0.5f32; 40 * 16_000];
+  trailing_silence.extend(vec![0.0f32; 60 * 16_000]);
+  let trailing_ranges = assert_chunk_ranges_match_chunk_all(
+    chunker,
+    &vad,
+    &trailing_silence,
+    WINDOW_SAMPLES,
+    &[(0, trailing_silence.len())],
+  );
+  assert_eq!(
+    trailing_ranges
+      .iter()
+      .map(|&(start, end)| end - start)
+      .sum::<usize>(),
+    trailing_silence.len()
+  );
+}
+
+#[test]
+fn chunk_ranges_matches_chunk_all_on_short_and_out_of_bounds_clips() {
+  let vad = EnergyVad::new();
+  let chunker = VadChunker::new();
+  let samples = vec![0.5f32; 600_000];
+
+  // Short clip (< window_padding) yields no ranges and never underflows.
+  let tiny =
+    assert_chunk_ranges_match_chunk_all(chunker, &vad, &samples, WINDOW_SAMPLES, &[(0, 1_000)]);
+  assert!(tiny.is_empty());
+
+  // Clip ending past `samples.len()` is clamped to `samples.len()`.
+  let clamped = assert_chunk_ranges_match_chunk_all(
+    chunker,
+    &vad,
+    &samples,
+    WINDOW_SAMPLES,
+    &[(500_000, 900_000)],
+  );
+  assert_eq!(clamped, vec![(500_000, 600_000)]);
+
+  // Long out-of-bounds clip whose `start + max_len < clip_end` still clamps cleanly.
+  let long_oob = assert_chunk_ranges_match_chunk_all(
+    chunker,
+    &vad,
+    &samples,
+    WINDOW_SAMPLES,
+    &[(500_000, 2_000_000)],
+  );
+  assert_eq!(long_oob, vec![(500_000, 600_000)]);
+
+  // Clips starting at or beyond `samples.len()` yield nothing.
+  let past_end = assert_chunk_ranges_match_chunk_all(
+    chunker,
+    &vad,
+    &samples,
+    WINDOW_SAMPLES,
+    &[(600_000, 900_000), (700_000, 900_000)],
+  );
+  assert!(past_end.is_empty());
+}
