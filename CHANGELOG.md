@@ -2,6 +2,12 @@
 
 Notable changes to the crates in this workspace. Versions follow SemVer per crate.
 
+## coremlit 0.4.1 — 2026-12-28
+
+- `audio::whisper` (feature `whisper`): `VadChunker::chunk_ranges` computes the same silence-split `(start, end)` sample ranges as `VadChunker::chunk_all` without allocating or copying audio buffers; the long-form `ChunkingStrategy::Vad` pipeline now borrows `&audio[start..end]` directly from the caller's slice instead of cloning per-chunk `Vec<f32>` buffers (#201). `VadChunker::chunk_all` stays unchanged for callers needing owned `AudioChunk`s.
+- Internal (features `whisper`, `face`, `ced`, `lid`; no public API or serde wire change): `packvec` moves from `0.2` to `0.3` and joins `whisper`'s optional dependencies (with weak `packvec?/serde` forwarding under `serde`). Private string storage in `WordTiming`, `TranscriptionSegment`, `TranscriptionResult`, `DecodingResult`, `TranscriptionProgress`, `StreamState`, and `TaskFacts` moves from `String` to `packvec::Utf8Bytes` so short tokens, words, and language codes stay inline without heap allocation (`coremlit/FEATURE_MAP.md` and `tests/feature_map.rs` updated) (#201).
+- MSRV moves from Rust `1.100` to `1.101` (#201).
+
 ## coremlit 0.4.0 — 2026-12-25
 
 - Breaking (features `embeddinggemma2`, `siglip`): `pixon` 0.8 → 0.9 (`Apache-2.0 OR MIT`, `mediaframe` 0.14, `packvec` 0.2). `embeddings::embeddinggemma2::error::ResizeFailure` (payload of `Error::Resize`) publicly exposes `pixon::sinker::MixedSinkerError` through `ResizeFailure::new` and `ResizeFailure::pixon_error`, so crossing `pixon` 0.8 → 0.9 is a semver-breaking bump; `siglip` also uses `pixon` for its PIL-parity `u8` resize. Relicensed `pixon` 0.9 removes the last GPL dependency from the dependency graph and unifies `mediaframe` (0.14) and `packvec` (0.2) across the workspace (zero `smol-bytes` in `coremlit`'s active dependency graph). Zero Rust source changes (`pixon` 0.9.0 changed zero source lines vs 0.8.0); stale `GPL-3.0-or-later` prerequisite comments in `coremlit/Cargo.toml` and `coremlit/FEATURE_MAP.md` removed.
