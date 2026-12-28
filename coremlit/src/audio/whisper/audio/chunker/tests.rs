@@ -249,9 +249,9 @@ fn apply_seek_offsets_leaves_a_zero_length_segment_zero_length() {
   );
 }
 
-fn assert_chunk_ranges_match_chunk_all(
+fn assert_chunk_ranges_match_chunk_all<V: VoiceActivityDetector + ?Sized>(
   chunker: VadChunker,
-  vad: &EnergyVad,
+  vad: &V,
   samples: &[f32],
   max_len: usize,
   clip_ranges: &[(usize, usize)],
@@ -401,4 +401,70 @@ fn chunk_ranges_and_chunk_all_handle_extreme_clip_endpoints_and_padding() {
     &[(0, samples.len()), (0, high_bit), (0, usize::MAX)],
   );
   assert!(empty.is_empty());
+}
+
+#[test]
+fn chunk_ranges_and_chunk_all_constrain_oversized_and_malformed_vad_splits() {
+  struct OversizedOffsetVad;
+  impl VoiceActivityDetector for OversizedOffsetVad {
+    fn voice_activity(&self, samples: &[f32]) -> Vec<bool> {
+      vec![false; samples.len().div_ceil(self.frame_length_samples()).max(1)]
+    }
+
+    fn frame_length_samples(&self) -> usize {
+      1_600
+    }
+
+    fn frame_to_sample(&self, _frame: usize) -> usize {
+      usize::MAX
+    }
+  }
+
+  let samples = vec![0.5f32; 960_000];
+  let chunker = VadChunker::new();
+  let ranges = assert_chunk_ranges_match_chunk_all(
+    chunker,
+    &OversizedOffsetVad,
+    &samples,
+    480_000,
+    &[(0, 560_000)],
+  );
+  assert_eq!(ranges, vec![(0, 480_000), (480_000, 560_000)]);
+
+  struct MalformedSilenceVad(Option<(usize, usize)>);
+  impl VoiceActivityDetector for MalformedSilenceVad {
+    fn voice_activity(&self, _samples: &[f32]) -> Vec<bool> {
+      vec![false; 4]
+    }
+
+    fn frame_length_samples(&self) -> usize {
+      1_600
+    }
+
+    fn find_longest_silence(&self, _frames: &[bool]) -> Option<(usize, usize)> {
+      self.0
+    }
+  }
+
+  for malformed in [Some((10, 2)), Some((3, 3)), Some((0, 100))] {
+    let ranges = assert_chunk_ranges_match_chunk_all(
+      chunker,
+      &MalformedSilenceVad(malformed),
+      &samples,
+      480_000,
+      &[(0, 560_000)],
+    );
+    assert_eq!(ranges, vec![(0, 480_000), (480_000, 560_000)]);
+  }
+
+  // Non-advancing split on a 1-sample window falls back to `end` rather than stalling.
+  let tiny = vec![0.0f32; 4];
+  let unit_ranges = assert_chunk_ranges_match_chunk_all(
+    VadChunker::new().with_window_padding(0),
+    &EnergyVad::new(),
+    &tiny,
+    1,
+    &[(0, tiny.len())],
+  );
+  assert_eq!(unit_ranges, vec![(0, 1), (1, 2), (2, 3), (3, 4)]);
 }

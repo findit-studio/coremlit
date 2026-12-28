@@ -323,14 +323,22 @@ impl VadChunker {
   where
     V: VoiceActivityDetector + ?Sized,
   {
+    if end <= start {
+      return end;
+    }
     let mid = start + (end - start) / 2;
     let activity = vad.voice_activity(&samples[mid..end]);
     match vad.find_longest_silence(&activity) {
-      Some((silence_start, silence_end)) => {
+      Some((silence_start, silence_end))
+        if silence_start < silence_end && silence_end <= activity.len() =>
+      {
         let silence_mid = silence_start + (silence_end - silence_start) / 2;
-        mid.saturating_add(vad.frame_to_sample(silence_mid))
+        let split = mid
+          .saturating_add(vad.frame_to_sample(silence_mid))
+          .min(end);
+        if split > start { split } else { end }
       }
-      None => end,
+      _ => end,
     }
   }
 }
