@@ -226,7 +226,7 @@ serde_path_to_error = { version = "0.1", optional = true }
 sha2 = { workspace = true, optional = true }
 
 # --- compact inline/refcounted storage (`whisper`, `face`, `ced`, `lid` features) ---
-packvec = { version = "0.2.1", default-features = false, features = ["std"], optional = true }
+packvec = { version = "0.3", default-features = false, features = ["std"], optional = true }
 
 # --- image resampler (`siglip` and `embeddinggemma2` features) ---
 pixon = { version = "0.9", default-features = false, features = ["std", "rgb"], optional = true }
