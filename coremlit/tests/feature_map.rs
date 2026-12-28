@@ -119,13 +119,17 @@ fn ci_yml() -> Option<String> {
 fn expected_features() -> Vec<(&'static str, Vec<&'static str>)> {
   vec![
     ("default", vec![]),
-    ("serde", vec!["dep:serde", "windit?/serde"]),
+    (
+      "serde",
+      vec!["dep:serde", "windit?/serde", "packvec?/serde"],
+    ),
     ("tracing", vec!["dep:tracing"]),
     (
       "whisper",
       vec![
         "dep:libc",
         "dep:mach2",
+        "dep:packvec",
         "dep:rand",
         "dep:serde_json",
         "dep:tokenizers",

@@ -81,6 +81,8 @@
 //! the hand-built, deserialized-absent, and segment-/options-only records that
 //! genuinely cannot see (codex round 8, F3).
 
+use packvec::Utf8Bytes;
+
 #[cfg(test)]
 mod tests;
 
@@ -388,7 +390,7 @@ pub struct TaskFacts {
   /// ("this run witnessed no language"), so a reader must be able to tell it
   /// from a dropped key — hence the [`required_option`] bridge.
   #[cfg_attr(feature = "serde", serde(deserialize_with = "required_option"))]
-  observed_language: Option<String>,
+  observed_language: Option<Utf8Bytes>,
   /// Whether a progress callback **truncated** the decode with an early stop
   /// (any attempt of any window ended on a `Some(false)` callback rather than
   /// an ordinary EOT) — a caller CONTROL action, OR-ed across every attempt
@@ -622,7 +624,7 @@ impl TaskFacts {
   #[must_use]
   #[inline(always)]
   pub fn with_observed_language(mut self, observed_language: Option<String>) -> Self {
-    self.observed_language = observed_language;
+    self.observed_language = observed_language.map(Utf8Bytes::from);
     self
   }
 

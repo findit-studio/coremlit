@@ -227,6 +227,60 @@ impl VadChunker {
     self
   }
 
+  /// Splits `samples` into `(start, end)` sample ranges of at most `max_len`,
+  /// breaking at silence midpoints within the given seek clips, without
+  /// copying any audio samples.
+  ///
+  /// Computes the exact same boundaries as [`Self::chunk_all`], with every
+  /// returned `(start, end)` clamped to `samples.len()` so
+  /// `&samples[start..end]` is always in bounds. Input no longer than
+  /// `max_len` returns `vec![(0, samples.len())]` regardless of clips;
+  /// otherwise each clip is walked window by window, and a clip shorter than
+  /// the window padding yields nothing (Swift's signed
+  /// `startIndex < seekClipEnd - windowPadding` loop guard).
+  pub fn chunk_ranges<V>(
+    &self,
+    vad: &V,
+    samples: &[f32],
+    max_len: usize,
+    clip_ranges: &[(usize, usize)],
+  ) -> Vec<(usize, usize)>
+  where
+    V: VoiceActivityDetector + ?Sized,
+  {
+    if samples.len() <= max_len {
+      return vec![(0, samples.len())];
+    }
+    let mut ranges = Vec::new();
+    for &(clip_start, clip_end) in clip_ranges {
+      let mut start = clip_start;
+      // Saturating subtraction avoids underflow when a clip is shorter than
+      // the padding and avoids signed-cast overflow/wrapping on large
+      // `usize` endpoints or paddings.
+      while start < clip_end.saturating_sub(self.window_padding) {
+        if start >= samples.len() {
+          break;
+        }
+        let mut end = clip_end;
+        let window_end = start.saturating_add(max_len);
+        if window_end < end {
+          end = self.split_on_middle_of_longest_silence(
+            vad,
+            samples,
+            start,
+            samples.len().min(window_end),
+          );
+        }
+        if end <= start {
+          break;
+        }
+        ranges.push((start, end.min(samples.len())));
+        start = end;
+      }
+    }
+    ranges
+  }
+
   /// Splits `samples` into chunks of at most `max_len`, breaking at
   /// silence midpoints within the given seek clips.
   ///
@@ -235,6 +289,10 @@ impl VadChunker {
   /// clips; otherwise each clip is walked window by window, and a clip
   /// shorter than the window padding yields nothing (Swift's signed
   /// `startIndex < seekClipEnd - windowPadding` loop guard).
+  ///
+  /// Allocates an owned [`AudioChunk`] per range; callers that already hold
+  /// `samples` can call [`Self::chunk_ranges`] to borrow `&samples[start..end]`
+  /// directly without copying.
   pub fn chunk_all<V>(
     &self,
     vad: &V,
@@ -245,38 +303,11 @@ impl VadChunker {
   where
     V: VoiceActivityDetector + ?Sized,
   {
-    if samples.len() <= max_len {
-      return vec![AudioChunk::new(0, samples)];
-    }
-    let mut chunks = Vec::new();
-    for &(clip_start, clip_end) in clip_ranges {
-      let mut start = clip_start;
-      // Swift compares signed values; usize subtraction would underflow
-      // when the clip is shorter than the padding.
-      while (start as i64) < clip_end as i64 - self.window_padding as i64 {
-        if start >= samples.len() {
-          break;
-        }
-        let mut end = clip_end;
-        if start + max_len < end {
-          end = self.split_on_middle_of_longest_silence(
-            vad,
-            samples,
-            start,
-            samples.len().min(start + max_len),
-          );
-        }
-        if end <= start {
-          break;
-        }
-        chunks.push(AudioChunk::new(
-          start,
-          &samples[start..end.min(samples.len())],
-        ));
-        start = end;
-      }
-    }
-    chunks
+    self
+      .chunk_ranges(vad, samples, max_len, clip_ranges)
+      .into_iter()
+      .map(|(start, end)| AudioChunk::new(start, &samples[start..end]))
+      .collect()
   }
 
   /// Ports `splitOnMiddleOfLongestSilence` (`AudioChunker.swift:54-65`):
@@ -292,14 +323,22 @@ impl VadChunker {
   where
     V: VoiceActivityDetector + ?Sized,
   {
+    if end <= start {
+      return end;
+    }
     let mid = start + (end - start) / 2;
     let activity = vad.voice_activity(&samples[mid..end]);
     match vad.find_longest_silence(&activity) {
-      Some((silence_start, silence_end)) => {
+      Some((silence_start, silence_end))
+        if silence_start < silence_end && silence_end <= activity.len() =>
+      {
         let silence_mid = silence_start + (silence_end - silence_start) / 2;
-        mid + vad.frame_to_sample(silence_mid)
+        let split = mid
+          .saturating_add(vad.frame_to_sample(silence_mid))
+          .min(end);
+        if split > start { split } else { end }
       }
-      None => end,
+      _ => end,
     }
   }
 }
