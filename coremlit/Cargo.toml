@@ -229,7 +229,7 @@ sha2 = { workspace = true, optional = true }
 packvec = { version = "0.3", default-features = false, features = ["std"], optional = true }
 
 # --- image resampler (`siglip` and `embeddinggemma2` features) ---
-pixon = { version = "0.9", default-features = false, features = ["std", "rgb"], optional = true }
+pixon = { version = "0.10", default-features = false, features = ["std", "rgb"], optional = true }
 
 [dev-dependencies]
 half.workspace = true
