@@ -365,3 +365,40 @@ fn chunk_ranges_matches_chunk_all_on_short_and_out_of_bounds_clips() {
   );
   assert!(past_end.is_empty());
 }
+
+#[test]
+fn chunk_ranges_and_chunk_all_handle_extreme_clip_endpoints_and_padding() {
+  let vad = EnergyVad::new();
+  let chunker = VadChunker::new();
+  let samples = vec![0.5f32; 48_000];
+  let max_len = 32_000;
+  let high_bit = 1usize << (usize::BITS - 1);
+
+  for endpoint in [high_bit, usize::MAX] {
+    let ranges =
+      assert_chunk_ranges_match_chunk_all(chunker, &vad, &samples, max_len, &[(0, endpoint)]);
+    assert!(
+      !ranges.is_empty(),
+      "extreme endpoint {endpoint} must cover the available samples"
+    );
+    assert_eq!(ranges[0].0, 0);
+    assert_eq!(ranges.last().unwrap().1, samples.len());
+    assert_eq!(
+      ranges
+        .iter()
+        .map(|&(start, end)| end - start)
+        .sum::<usize>(),
+      samples.len()
+    );
+  }
+
+  let max_padding = VadChunker::new().with_window_padding(usize::MAX);
+  let empty = assert_chunk_ranges_match_chunk_all(
+    max_padding,
+    &vad,
+    &samples,
+    max_len,
+    &[(0, samples.len()), (0, high_bit), (0, usize::MAX)],
+  );
+  assert!(empty.is_empty());
+}

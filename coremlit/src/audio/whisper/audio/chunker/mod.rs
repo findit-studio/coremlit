@@ -254,19 +254,21 @@ impl VadChunker {
     let mut ranges = Vec::new();
     for &(clip_start, clip_end) in clip_ranges {
       let mut start = clip_start;
-      // Swift compares signed values; usize subtraction would underflow
-      // when the clip is shorter than the padding.
-      while (start as i64) < clip_end as i64 - self.window_padding as i64 {
+      // Saturating subtraction avoids underflow when a clip is shorter than
+      // the padding and avoids signed-cast overflow/wrapping on large
+      // `usize` endpoints or paddings.
+      while start < clip_end.saturating_sub(self.window_padding) {
         if start >= samples.len() {
           break;
         }
         let mut end = clip_end;
-        if start + max_len < end {
+        let window_end = start.saturating_add(max_len);
+        if window_end < end {
           end = self.split_on_middle_of_longest_silence(
             vad,
             samples,
             start,
-            samples.len().min(start + max_len),
+            samples.len().min(window_end),
           );
         }
         if end <= start {
@@ -326,7 +328,7 @@ impl VadChunker {
     match vad.find_longest_silence(&activity) {
       Some((silence_start, silence_end)) => {
         let silence_mid = silence_start + (silence_end - silence_start) / 2;
-        mid + vad.frame_to_sample(silence_mid)
+        mid.saturating_add(vad.frame_to_sample(silence_mid))
       }
       None => end,
     }
