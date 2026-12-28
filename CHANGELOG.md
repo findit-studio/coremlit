@@ -2,6 +2,10 @@
 
 Notable changes to the crates in this workspace. Versions follow SemVer per crate.
 
+## coremlit 0.5.0 — 2026-12-28
+
+- Breaking (features `embeddinggemma2`, `siglip`): `pixon` 0.9 → 0.10 (`mediaframe` 0.15, `packvec` 0.3). `embeddings::embeddinggemma2::error::ResizeFailure` (payload of `Error::Resize`) publicly exposes `pixon::sinker::MixedSinkerError` through `ResizeFailure::new` and `ResizeFailure::pixon_error`, so crossing `pixon` 0.9 → 0.10 is a semver-breaking bump; `siglip` also uses `pixon` for its PIL-parity `u8` resize. Unifies `packvec` (`0.3`) and `mediaframe` (`0.15`) across `coremlit`'s active dependency graph (zero `packvec 0.2` remains). Zero Rust source changes (`pixon` 0.10.0 changed zero source lines vs 0.9.0).
+
 ## coremlit 0.4.1 — 2026-12-28
 
 - `audio::whisper` (feature `whisper`): `VadChunker::chunk_ranges` computes the same silence-split `(start, end)` sample ranges as `VadChunker::chunk_all` without allocating or copying audio buffers; the long-form `ChunkingStrategy::Vad` pipeline now borrows `&audio[start..end]` directly from the caller's slice instead of cloning per-chunk `Vec<f32>` buffers (#201). `VadChunker::chunk_all` stays unchanged for callers needing owned `AudioChunk`s.
